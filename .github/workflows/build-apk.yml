@@ -1,26 +1,22 @@
 name: Build APK
 
 # Runs build.sh (recompile PPC -> C++ -> libpes17.so) and packages the APK.
-# It skips the whole build when this commit has already produced an APK.
+# Runs on every commit to Watch-Dogs. It skips the build only when this exact
+# commit has already produced an APK (re-run with "force" to rebuild anyway).
 #
-# One-time setup (Settings > Secrets and variables > Actions > New repository secret).
-# Give EITHER of these (XEX_URL wins if both are set):
-#   XEX_URL     direct download link to YOUR OWN default.xex (small, fast)
-#   ISO_URL     direct download link to YOUR OWN game ISO; the workflow extracts default.xex from it
+# One-time setup (Settings > Secrets and variables > Actions > New repository secret):
+#   XEX_URL     direct download link to YOUR OWN default.xex (the secret name is not case-sensitive)
 # Optional:
 #   XEX_SHA256  sha256 of default.xex; the app's installer then checks players' copies against it
 #
 # The link must be a DIRECT file link (the file starts downloading, not a web page).
-# Never commit the xex, the iso, or the generated ppc/ code.
+# Never commit the xex or the generated ppc/ code.
 #
 # Manual run: Actions > Build APK > Run workflow. Tick "force" to rebuild even if one exists.
 
 on:
   push:
     branches: [Watch-Dogs]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
   workflow_dispatch:
     inputs:
       force:
@@ -44,7 +40,6 @@ jobs:
     timeout-minutes: 360
     env:
       XEX_URL: ${{ secrets.XEX_URL }}
-      ISO_URL: ${{ secrets.ISO_URL }}
       XEX_SHA256: ${{ secrets.XEX_SHA256 }}
     steps:
       - name: Already built for this commit?
@@ -65,11 +60,11 @@ jobs:
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Check a game link is provided
+      - name: Check the xex link is provided
         if: steps.decide.outputs.build == 'true'
         run: |
-          if [ -z "$XEX_URL" ] && [ -z "$ISO_URL" ]; then
-            echo "::error::Set the secret XEX_URL (direct link to default.xex) or ISO_URL (direct link to the game ISO). See the top of this file."
+          if [ -z "$XEX_URL" ]; then
+            echo "::error::Secret XEX_URL is not set. Add a direct download link to your default.xex (see the top of this file)."
             exit 1
           fi
 
@@ -103,34 +98,8 @@ jobs:
         run: |
           set -euo pipefail
           GAME="$RUNNER_TEMP/GAME"; mkdir -p "$GAME"
-
-          if [ -n "$XEX_URL" ]; then
-            echo "Downloading default.xex"
-            curl -fL --retry 3 -o "$GAME/default.xex" "$XEX_URL"
-          else
-            echo "Downloading the ISO (large; this can take a while)"
-            curl -fL --retry 3 -o "$RUNNER_TEMP/game.iso" "$ISO_URL"
-            ls -la "$RUNNER_TEMP/game.iso"
-
-            echo "Building extract-xiso"
-            git clone --depth 1 https://github.com/XboxDev/extract-xiso "$RUNNER_TEMP/extract-xiso"
-            cmake -S "$RUNNER_TEMP/extract-xiso" -B "$RUNNER_TEMP/extract-xiso/build" -DCMAKE_BUILD_TYPE=Release
-            cmake --build "$RUNNER_TEMP/extract-xiso/build" -j"$(nproc)"
-            X=$(find "$RUNNER_TEMP/extract-xiso/build" -type f -name extract-xiso | head -1)
-
-            echo "Files in the image (names and sizes only):"
-            "$X" -l "$RUNNER_TEMP/game.iso" | head -60 || true
-
-            mkdir -p "$RUNNER_TEMP/iso-out"
-            ( cd "$RUNNER_TEMP/iso-out" && "$X" -x "$RUNNER_TEMP/game.iso" default.xex ) || true
-            FOUND=$(find "$RUNNER_TEMP/iso-out" -type f -iname default.xex | head -1)
-            if [ -z "$FOUND" ]; then
-              echo "::error::No default.xex in this ISO. If this is the install disc, link the other disc (or the extracted default.xex via XEX_URL)."
-              exit 1
-            fi
-            mv "$FOUND" "$GAME/default.xex"
-            rm -rf "$RUNNER_TEMP/game.iso" "$RUNNER_TEMP/iso-out"
-          fi
+          echo "Downloading default.xex"
+          curl -fL --retry 3 -o "$GAME/default.xex" "$XEX_URL"
 
           # A real xex starts with "XEX2". A web page (wrong kind of link) does not.
           MAGIC=$(head -c4 "$GAME/default.xex")
