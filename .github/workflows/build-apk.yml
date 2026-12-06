@@ -89,6 +89,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "ndk;${NDK_VERSION}" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       - name: Get the game executable (never stored in the repo)
         if: steps.decide.outputs.build == 'true'
@@ -108,7 +109,6 @@ jobs:
         if: steps.decide.outputs.build == 'true'
         env:
           GAME: ${{ runner.temp }}/GAME
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
           CCACHE: "1"
         run: |
           chmod +x build.sh tools/*.sh
@@ -117,7 +117,6 @@ jobs:
       - name: Package the APK
         if: steps.decide.outputs.build == 'true'
         env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
           PES17_BUILD_SHA: ${{ github.sha }}
           PES17_VERSION_CODE: ${{ github.run_number }}
           PES17_XEX_SHA256_SP: ${{ secrets.XEX_SHA256 }}
@@ -158,11 +157,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Mark this commit as built
+        if: steps.decide.outputs.build == 'true'
+        run: date -u > .apk-built-marker
+
       - name: Remember this commit has an APK
         if: steps.decide.outputs.build == 'true'
         uses: actions/cache/save@v4
         with:
           path: .apk-built-marker
           key: apk-built-${{ github.sha }}
-        # the marker file is created just before saving
-        continue-on-error: true
