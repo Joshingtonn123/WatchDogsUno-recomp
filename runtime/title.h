@@ -1,24 +1,25 @@
 #pragma once
-// The guest addresses the runtime names for PES 2017 (default.xex, Europe, title
-// update 0). The runtime hooks the title's own functions by address; a hook
-// whose address is not defined here is compiled out, and the generic kernel,
-// GPU and audio layers run without it.
+// The guest addresses the runtime names for the current title. The runtime hooks
+// the title's own functions by address; a hook whose address is not defined here
+// is compiled out, and the generic kernel, GPU and audio layers run without it.
 //
-// Located in the decoded image (pes/default.pe) with tools/find_in_title.py.
+// The values below were first derived for PES 2017 (Europe, title update 0). Anything
+// still marked "PES" is NOT valid for this game and must be re-derived from its image
+// with tools/find_in_title.py before it is relied on.
+//
 // A function entry is the bare hex address, without 0x, so GUEST_HOOK can paste
 // it onto sub_ / __imp__sub_ / 0x.
 
-#define PES17_TITLE_NAME  "PES 2017"
-#define T_ENTRY_POINT   0x82416708u          // the XEX header's ENTRY_POINT
+#define PES17_TITLE_NAME  "Watch Dogs"
+#define T_ENTRY_POINT   0x82155C30u          // the XEX header's ENTRY_POINT (from the decoded image's build log)
 
-// ---- still to be located (see docs/PORTING.md) -----------------------------
-// D3D9 (statically linked): the arena wait and the shader-object initialisers.
-// Present is sub_823F98E0 = D3D's swap (device, front buffer texture, params);
-// the render thread's swap command (sub_83861FA0) calls it, and it ends in the
-// VdSwap path. Its device offsets (present interval 13596 etc.) are MW2's and
-// are NOT valid for PES: with a 60 -> 30 pacing change no device field differs.
-#define T_D3D_Present          823F98E0
+// ---- D3D9 hooks: not located for this game yet -----------------------------
+// PES's addresses were 823F98E0 (present) and 823F70F8 (wait for fence); neither
+// exists here, which is what broke linking. Define these again once the
+// equivalent functions have been found in this game's image.
+// #define T_D3D_Present          ........
 // #define T_D3D_ArenaWait        ........
+// #define T_D3D_BlockOnFence     ........
 
 // Data the diagnostics read; zero means "not derived for this title".
 #define T_DATA_DeviceTable     0u
@@ -30,20 +31,12 @@
 // Import records of the data variables the runtime fills in (kernel.cpp): the
 // word at this address is the XEX import record (0x0001<ordinal>) until the
 // runtime replaces it with a pointer. Found by parsing the XEX import table.
-#define T_DATA_TimeStampBundlePtr  0x82000720u   // KeTimeStampBundle, ordinal 0xAD
-#define T_DATA_DebugMonitorPtr     0x82000654u   // KeDebugMonitorData, ordinal 0x59
+// PES values, NOT re-derived for this game yet: do not trust them at runtime.
+#define T_DATA_TimeStampBundlePtr  0x82000720u   // KeTimeStampBundle, ordinal 0xAD   (PES)
+#define T_DATA_DebugMonitorPtr     0x82000654u   // KeDebugMonitorData, ordinal 0x59  (PES)
 
-// D3D9's wait for the GPU to pass a fence: (device, fence, flags, ...). It spins
-// until the word the device's +11024 points at -- written by the command
-// processor's end-of-pipe EVENT_WRITE_SHD -- reaches the fence; +11036 is the
-// last fence issued. Found from the main thread stalled in it (d3d_hooks.cpp).
-#define T_D3D_BlockOnFence     823F70F8
-
-// The title's 16:9 aspect, as floats it loads (lfs) when a camera is made: the
-// first sits next to 4/3 and the 34.1/52.6 degree FOVs and is copied into the
-// camera objects (sub_828F1BC8, sub_834C5168, sub_83568020, ...); the second
-// follows the far (1000) and near (5) planes of sub_83B51BE0's projection.
-// PES17_ASPECT writes the screen's own aspect over both (main.cpp).
+// The title's 16:9 aspect floats (used only when PES17_ASPECT is set).
+// PES addresses, NOT valid for this game yet.
 #define T_DATA_Aspect16x9      0x82042C08u
 #define T_DATA_Aspect16x9b     0x8234808Cu
 
