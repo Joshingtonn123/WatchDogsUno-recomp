@@ -1,4 +1,4 @@
-# PES 2017 Android (Xbox 360 → ARM64 recompilation)
+# Watch Dogs 1 Android (Xbox 360 → ARM64 recompilation)
 
 An ahead-of-time recompilation of *Pro Evolution Soccer 2017* (Xbox 360) to native ARM64 code for Android.
 The game's PowerPC code is translated to C++ with [XenonRecomp](https://github.com/hedge-dev/XenonRecomp)
