@@ -12,6 +12,9 @@ name: Build APK
 # The link must be a DIRECT file link (the file starts downloading, not a web page).
 # Never commit the xex or the generated ppc/ code.
 #
+# App icon: put the picture in the repository root as watchdogs-icon.jpg (or .png);
+# tools/make_icons.py turns it into every icon size during the build.
+#
 # Manual run: Actions > Build APK > Run workflow. Tick "force" to rebuild even if one exists.
 
 on:
@@ -87,7 +90,7 @@ jobs:
         if: steps.decide.outputs.build == 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build clang python3 python3-pip git ccache
+          sudo apt-get install -y --no-install-recommends cmake ninja-build clang python3 python3-pip python3-pil git ccache
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "ndk;${NDK_VERSION}" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1"
@@ -134,6 +137,10 @@ jobs:
             echo "=============== $f (last 60 lines) ==============="
             tail -n 60 "$f"
           done
+
+      - name: Make the app icon (from watchdogs-icon.jpg in the repo root, if it is there)
+        if: steps.decide.outputs.build == 'true'
+        run: python3 tools/make_icons.py
 
       - name: Package the APK
         if: steps.decide.outputs.build == 'true'
