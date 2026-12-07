@@ -126,6 +126,15 @@ jobs:
           chmod +x build.sh tools/*.sh
           ./build.sh
 
+      - name: Show the build logs (only when the build failed)
+        if: failure() && steps.decide.outputs.build == 'true'
+        run: |
+          for f in logs-*.txt; do
+            [ -f "$f" ] || continue
+            echo "=============== $f (last 60 lines) ==============="
+            tail -n 60 "$f"
+          done
+
       - name: Package the APK
         if: steps.decide.outputs.build == 'true'
         env:
