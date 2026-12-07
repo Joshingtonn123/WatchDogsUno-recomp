@@ -43,13 +43,17 @@ if (kotlinSources.size < 10) {
 }
 
 android {
+    // The namespace is the Kotlin/Java package the app's code lives in (and the one the
+    // native library's JNI names are built from). It is NOT the package the phone sees:
+    // that is applicationId below. Leave it alone unless the sources are moved too.
     namespace = "com.pes2017.recomp"
     compileSdk = 35
     // r27+ aligns a library for 16 KB pages by default and clang is new enough.
     ndkVersion = setting("PES17_NDK_VERSION") ?: "28.2.13676358"
 
     defaultConfig {
-        applicationId = "com.pes2017.recomp"
+        // The package the phone knows the app by.
+        applicationId = "com.WatchDogs.Recomp"
         // Android 8.0. AAudio, ASurfaceControl-free presenting, and the
         // Vulkan 1.1 drivers this renderer needs all predate it; below that
         // there is no device with the memory to run this anyway.
@@ -106,9 +110,9 @@ android {
         }
     }
 
-    // One executable, one app: PES 2017 is installed from the disc as it is.
+    // One executable, one app: the name the launcher shows under the icon.
     defaultConfig {
-        resValue("string", "app_name", "PES 2017")
+        resValue("string", "app_name", "Watch Dogs Recomp")
     }
 
     // -PprebuiltNative=<dir with arm64-v8a/*.so> packages libraries built by
