@@ -1,13 +1,14 @@
 package com.pes2017.recomp
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
-import android.provider.OpenableColumns
 import android.view.View
 import android.widget.Button
 import android.widget.ProgressBar
@@ -16,44 +17,40 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import kotlin.concurrent.thread
 
 /**
  * Copying the player's own copy of the game into the app's storage.
  *
- * The work is the runtime's (runtime/install/install.cpp): it reads a disc
- * image or a folder, copies what the game needs, checks every file against
- * a known hash as it goes, and can be interrupted and carried on later.
- * This screen is a source, a progress bar and a cancel button.
+ * The work is the runtime's (runtime/install/install.cpp): it reads a disc image or a folder and
+ * copies everything the game needs, and can be interrupted and carried on later. This screen is
+ * three ways to name the source and a progress bar:
  *
- * Two ways to name the source, because Android has two and neither covers
- * everyone:
- *
- *   Files      the system picker. No permission at all, works with a phone
- *              whose storage is locked down, and works with cloud entries --
- *              but it hands over a document rather than a path, so the file
- *              has to be copied into the app's folder before the installer
- *              can read it. That costs the disc image's size again.
- *   Browse     a plain directory listing over real paths. Nothing is copied
- *              twice, and a folder of already-extracted files can be used
- *              as it stands -- but reading outside the app's own folder
- *              needs the all-files permission.
+ *   Extracted folder  one folder with the game's files (both discs merged). Read through the system
+ *                     folder picker, so it needs no permission; its files are copied straight into the
+ *                     game folder.
+ *   Disc 1 / Disc 2   an ISO (or an extracted disc folder), chosen on the file browser so nothing is
+ *                     copied twice. The discs are installed one after the other into the same
+ *                     game folder; one is enough to start, the other can be added later.
  */
 class InstallActivity : AppCompatActivity() {
 
     private lateinit var prefs: Prefs
-    private lateinit var sourceText: TextView
     private lateinit var progress: ProgressBar
     private lateinit var progressText: TextView
     private lateinit var begin: Button
-    private lateinit var choose: Button
-    private lateinit var pick: Button
-    private lateinit var pickFolder: Button
     private lateinit var cancel: Button
+    private lateinit var cardFolder: View
+    private lateinit var cardDisc1: View
+    private lateinit var cardDisc2: View
+    private lateinit var disc1Status: TextView
+    private lateinit var disc2Status: TextView
 
     private val handler = Handler(Looper.getMainLooper())
-    private var source: String = ""
+    private val discs = arrayOfNulls<String>(2)
+    private var browsingDisc = 0
     private val required get() = intent.getBooleanExtra(EXTRA_REQUIRED, false)
 
     @Volatile
@@ -65,6 +62,9 @@ class InstallActivity : AppCompatActivity() {
     @Volatile
     private var activeCopyStream: java.io.InputStream? = null
 
+    @Volatile
+    private var label = ""
+
     private val values = LongArray(2)
 
     private val browse = registerForActivityResult(
@@ -73,15 +73,7 @@ class InstallActivity : AppCompatActivity() {
         if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
         val path = result.data?.getStringExtra(FileBrowserActivity.EXTRA_PATH)
             ?: return@registerForActivityResult
-        useSource(path)
-    }
-
-    private val document = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
-        val uri = result.data?.data ?: return@registerForActivityResult
-        importDocument(uri)
+        setDisc(browsingDisc, path)
     }
 
     private val tree = registerForActivityResult(
@@ -96,7 +88,7 @@ class InstallActivity : AppCompatActivity() {
             val total = values[1]
             val percent = if (total > 0) ((done * 100) / total).toInt() else 0
             progress.progress = if (total > 0) ((done * 1000) / total).toInt() else 0
-            progressText.text = getString(R.string.installing, file, percent)
+            progressText.text = label + getString(R.string.installing, file, percent)
             handler.postDelayed(this, 250)
         }
     }
@@ -104,35 +96,35 @@ class InstallActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_install)
-        // BACK on the strip along the top; through the dispatcher, so a screen's own back handling (the install's
-        // "stop copying?") applies to it too.
-        findViewById<android.view.View>(R.id.back_button).setOnClickListener { onBackPressedDispatcher.onBackPressed() }
+        // BACK on the strip along the top; through the dispatcher, so the install's "stop copying?" applies.
+        findViewById<View>(R.id.back_button).setOnClickListener { onBackPressedDispatcher.onBackPressed() }
         // Opened because there is no game yet: no menu to go back to until it is installed.
         if (required) (findViewById<View>(R.id.back_button).parent as View).visibility = View.GONE
         prefs = Prefs(this)
-        title = getString(R.string.install_game)
+        title = getString(R.string.wd_install_title)
 
-        sourceText = findViewById(R.id.source)
         progress = findViewById(R.id.progress)
         progressText = findViewById(R.id.progress_text)
         begin = findViewById(R.id.begin)
-        choose = findViewById(R.id.choose)
-        pick = findViewById(R.id.pick)
-        pickFolder = findViewById(R.id.pick_folder)
         cancel = findViewById(R.id.cancel)
+        cardFolder = findViewById(R.id.card_folder)
+        cardDisc1 = findViewById(R.id.card_disc1)
+        cardDisc2 = findViewById(R.id.card_disc2)
+        disc1Status = findViewById(R.id.disc1_status)
+        disc2Status = findViewById(R.id.disc2_status)
 
-        sourceText.text = getString(R.string.no_source)
+        val warning = findViewById<TextView>(R.id.device_warning)
+        val notes = deviceWarnings()
+        warning.text = notes
+        warning.visibility = if (notes.isEmpty()) View.GONE else View.VISIBLE
 
-        pick.setOnClickListener {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-            intent.addCategory(Intent.CATEGORY_OPENABLE)
-            intent.type = "*/*"
-            document.launch(intent)
-        }
-        pickFolder.setOnClickListener { tree.launch(null) }
-        choose.setOnClickListener {
-            browse.launch(Intent(this, FileBrowserActivity::class.java))
-        }
+        showDisc(0)
+        showDisc(1)
+        refreshBegin()
+
+        cardFolder.setOnClickListener { tree.launch(null) }
+        cardDisc1.setOnClickListener { chooseDisc(0) }
+        cardDisc2.setOnClickListener { chooseDisc(1) }
         begin.setOnClickListener { start() }
         cancel.setOnClickListener {
             if (running && NativeBridge.isLoaded()) NativeBridge.nativeCancelInstall()
@@ -160,15 +152,13 @@ class InstallActivity : AppCompatActivity() {
         })
 
         // A folder the launcher could not run in place: copy its files in.
-        intent.data?.let { tree ->
-            if (intent.getStringExtra(EXTRA_INITIAL_PATH) == null) importTree(tree)
+        intent.data?.let { uri ->
+            if (intent.getStringExtra(EXTRA_INITIAL_PATH) == null) importTree(uri)
         }
         val initial = intent.getStringExtra(EXTRA_INITIAL_PATH)
         if (!initial.isNullOrEmpty() && File(initial).exists()) {
-            useSource(initial)
-            if (intent.getBooleanExtra(EXTRA_AUTO_START, false)) {
-                start()
-            }
+            setDisc(0, initial)
+            if (intent.getBooleanExtra(EXTRA_AUTO_START, false)) start()
         }
     }
 
@@ -178,222 +168,206 @@ class InstallActivity : AppCompatActivity() {
         const val EXTRA_REQUIRED = "required"
     }
 
-    private fun useSource(path: String) {
-        source = path
-        sourceText.text = getString(R.string.chosen, path)
-        begin.isEnabled = NativeBridge.isLoaded()
-    }
+    // ---- what the screen says -----------------------------------------------------
 
-    private fun gameDirectory(): File {
-        // The app's own external folder: no permission needed to write it,
-        // it survives an update, and it goes when the app is uninstalled --
-        // which is what a player expects of seven gigabytes.
-        val base = getExternalFilesDir(null) ?: filesDir
-        return File(base, "game")
-    }
-
-    // ---- bringing a document in ------------------------------------------------
-
-    /**
-     * A document provider hands over a stream, not a path, and the runtime's
-     * installer reads paths. So it is copied in first -- with the size said
-     * out loud, because for a disc image this is gigabytes and the phone
-     * needs room for both copies at once.
-     */
-    private fun importDocument(uri: Uri) {
-        val name = documentName(uri)
-        val size = documentSize(uri)
-        val target = File(getExternalFilesDir(null) ?: filesDir, "import")
-        target.mkdirs()
-        val destination = File(target, name)
-
-        val free = StatFs(target.absolutePath).availableBytes
-        val needed = if (size > 0) size + 7L * 1024 * 1024 * 1024 else 0L
-        val message = if (size > 0) {
-            getString(
-                R.string.import_explained,
-                android.text.format.Formatter.formatFileSize(this, size),
-                android.text.format.Formatter.formatFileSize(this, free),
-            )
-        } else {
-            getString(R.string.import_explained_unknown)
+    /** Memory and Vulkan: said plainly, never a reason to refuse. */
+    private fun deviceWarnings(): String {
+        val notes = ArrayList<String>()
+        try {
+            val info = ActivityManager.MemoryInfo()
+            (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+            // A "6 GB" phone reports about 5.5 GB of it.
+            if (info.totalMem < 5_000_000_000L) {
+                notes += getString(R.string.wd_warn_ram, android.text.format.Formatter.formatFileSize(this, info.totalMem))
+            }
+        } catch (_: Throwable) {
         }
-
-        AlertDialog.Builder(this)
-            .setTitle(R.string.import_file)
-            .setMessage(message)
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.import_file) { _, _ ->
-                if (needed > 0 && free < needed) {
-                    AlertDialog.Builder(this)
-                        .setMessage(
-                            getString(
-                                R.string.no_space,
-                                android.text.format.Formatter.formatFileSize(this, free),
-                            )
-                        )
-                        .setPositiveButton(R.string.close, null)
-                        .show()
-                    return@setPositiveButton
-                }
-                copyIn(uri, destination, size)
+        try {
+            // 0x401000 is Vulkan 1.1.
+            if (!packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x401000)) {
+                notes += getString(R.string.wd_warn_vulkan)
             }
-            .show()
+        } catch (_: Throwable) {
+        }
+        return notes.joinToString("\n")
     }
 
-    private fun copyIn(uri: Uri, destination: File, size: Long) {
-        copying = true
-        setBusy(true)
-        progress.isIndeterminate = size <= 0
-        thread(name = "import") {
-            var failure: String? = null
-            var copied = 0L
-            try {
-                contentResolver.openInputStream(uri).use { input ->
-                    if (input == null) throw IllegalStateException("no stream")
-                    activeCopyStream = input
-                    destination.outputStream().use { output ->
-                        val buffer = ByteArray(1 shl 20)
-                        var shown = 0L
-                        while (copying) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            output.write(buffer, 0, read)
-                            copied += read
-                            if (copied - shown > 8L * 1024 * 1024) {
-                                shown = copied
-                                val done = copied
-                                handler.post {
-                                    if (size > 0) progress.progress = ((done * 1000) / size).toInt()
-                                    progressText.text = getString(
-                                        R.string.copying,
-                                        android.text.format.Formatter.formatFileSize(this, done),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                if (!copying) {
-                    destination.delete()
-                    failure = getString(R.string.install_cancelled)
-                } else if (size > 0 && copied < size) {
-                    destination.delete()
-                    failure = "Incomplete copy: expected $size bytes, got $copied bytes"
-                }
-            } catch (error: Throwable) {
-                destination.delete()
-                failure = if (!copying) getString(R.string.install_cancelled) else (error.message ?: "copy failed")
-            } finally {
-                activeCopyStream = null
-            }
-            handler.post {
-                copying = false
-                progress.isIndeterminate = false
-                setBusy(false)
-                if (failure == null) {
-                    progressText.text = ""
-                    useSource(destination.absolutePath)
-                } else {
-                    progressText.text = failure
-                }
-            }
-        }
+    private fun chooseDisc(index: Int) {
+        browsingDisc = index
+        browse.launch(Intent(this, FileBrowserActivity::class.java))
     }
 
-    // ---- an extracted folder, through the system picker ---------------------------
+    private fun setDisc(index: Int, path: String) {
+        discs[index] = path
+        showDisc(index)
+        refreshBegin()
+    }
 
-    /**
-     * The folder picker hands over a tree of documents, no paths and no
-     * permission to ask for. The files the game needs are copied straight into
-     * the game folder -- no second copy -- after default.xex has been checked
-     * against the executable this build was recompiled from, so a wrong game
-     * costs seconds, not six gigabytes.
-     */
-    private fun importTree(uri: Uri) {
-        val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, uri) ?: return
-        val wanted = root.listFiles().filter { f ->
-            val n = (f.name ?: "").lowercase()
-            f.isFile && (n == "default.xex" || n == "nxeart" || n.endsWith(".cpk"))
-        }
-        val xex = wanted.firstOrNull { it.name.equals("default.xex", ignoreCase = true) }
-        if (xex == null) { message(getString(R.string.folder_no_xex)); return }
-        val total = wanted.sumOf { it.length() }
-        val target = gameDirectory().apply { mkdirs() }
-        val free = StatFs(target.absolutePath).availableBytes
-        AlertDialog.Builder(this)
-            .setTitle(R.string.pick_folder)
-            .setMessage(getString(
-                R.string.folder_import_explained,
-                android.text.format.Formatter.formatFileSize(this, total),
-                android.text.format.Formatter.formatFileSize(this, free)))
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.import_file) { _, _ ->
-                if (free < total) {
-                    message(getString(R.string.no_space, android.text.format.Formatter.formatFileSize(this, free)))
-                } else copyTree(wanted, xex, target, total)
-            }
-            .show()
+    private fun showDisc(index: Int) {
+        val view = if (index == 0) disc1Status else disc2Status
+        val path = discs[index]
+        view.text = if (path == null) getString(R.string.wd_disc_none)
+        else getString(R.string.wd_disc_chosen, File(path).name)
+    }
+
+    private fun refreshBegin() {
+        begin.isEnabled = !running && !copying && (discs[0] != null || discs[1] != null) && NativeBridge.isLoaded()
+    }
+
+    private fun setBusy(busy: Boolean) {
+        val choosing = if (busy) View.GONE else View.VISIBLE
+        for (view in listOf(cardFolder, cardDisc1, cardDisc2, begin)) view.visibility = choosing
+        progress.visibility = if (busy) View.VISIBLE else View.GONE
+        cancel.visibility = if (busy) View.VISIBLE else View.GONE
+        cancel.isEnabled = busy
+        refreshBegin()
     }
 
     private fun message(text: String) {
         AlertDialog.Builder(this).setMessage(text).setPositiveButton(R.string.close, null).show()
     }
 
-    private fun copyTree(
-        files: List<androidx.documentfile.provider.DocumentFile>,
-        xex: androidx.documentfile.provider.DocumentFile,
-        target: File, total: Long,
-    ) {
+    private fun gameDirectory(): File {
+        // The app's own external folder: no permission needed to write it, it survives an update, and it
+        // goes when the app is uninstalled.
+        val base = getExternalFilesDir(null) ?: filesDir
+        return File(base, "game")
+    }
+
+    // ---- an extracted folder, through the system picker --------------------------------
+
+    private class TreeFile(val path: String, val doc: DocumentFile)
+
+    private fun collect(dir: DocumentFile, prefix: String, out: MutableList<TreeFile>, depth: Int) {
+        if (depth > 12) return
+        for (entry in dir.listFiles()) {
+            val name = entry.name ?: continue
+            if (entry.isDirectory) {
+                // The Xbox 360 dashboard update some discs carry: nothing reads it.
+                if (prefix.isEmpty() && name.equals("\$SystemUpdate", ignoreCase = true)) continue
+                collect(entry, "$prefix$name/", out, depth + 1)
+            } else if (entry.isFile) {
+                out.add(TreeFile(prefix + name, entry))
+            }
+        }
+    }
+
+    private fun safeRelative(path: String): Boolean =
+        path.isNotEmpty() && !path.startsWith("/") && !path.contains('\\') &&
+            path.split('/').none { it.isEmpty() || it == "." || it == ".." }
+
+    /**
+     * The folder picker hands over a tree of documents: no paths, no permission to ask for. Every
+     * file in it is copied into the game folder, subfolders included. Only a default.xex that is the
+     * one this app was recompiled from is accepted; a different one is left behind.
+     */
+    private fun importTree(uri: Uri) {
+        val root = DocumentFile.fromTreeUri(this, uri) ?: return
+        copying = true
+        setBusy(true)
+        progress.isIndeterminate = true
+        progressText.text = getString(R.string.wd_reading_folder)
+        thread(name = "read-folder") {
+            val files = ArrayList<TreeFile>()
+            var total = 0L
+            try {
+                collect(root, "", files, 0)
+                total = files.sumOf { it.doc.length() }
+            } catch (_: Throwable) {
+            }
+            handler.post {
+                copying = false
+                progress.isIndeterminate = false
+                setBusy(false)
+                progressText.text = ""
+                if (files.isEmpty()) {
+                    message(getString(R.string.wd_folder_empty))
+                    return@post
+                }
+                val target = gameDirectory().apply { mkdirs() }
+                val free = StatFs(target.absolutePath).availableBytes
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.wd_btn_folder)
+                    .setMessage(
+                        getString(
+                            R.string.wd_folder_import_explained,
+                            android.text.format.Formatter.formatFileSize(this, total),
+                            android.text.format.Formatter.formatFileSize(this, free),
+                        )
+                    )
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.wd_import) { _, _ ->
+                        if (free < total) {
+                            message(getString(R.string.no_space, android.text.format.Formatter.formatFileSize(this, free)))
+                        } else {
+                            copyTree(files, target, total)
+                        }
+                    }
+                    .show()
+            }
+        }
+    }
+
+    private fun sha256Hex(doc: DocumentFile): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        contentResolver.openInputStream(doc.uri)!!.use { input ->
+            val buffer = ByteArray(1 shl 20)
+            while (true) {
+                val n = input.read(buffer)
+                if (n <= 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun copyTree(files: List<TreeFile>, target: File, total: Long) {
         copying = true
         setBusy(true)
         thread(name = "import-folder") {
             var failure: String? = null
             var done = 0L
             try {
-                // default.xex first: it decides whether anything else is worth copying.
-                val digest = java.security.MessageDigest.getInstance("SHA-256")
-                contentResolver.openInputStream(xex.uri)!!.use { input ->
-                    val buffer = ByteArray(1 shl 20)
-                    while (true) { val n = input.read(buffer); if (n <= 0) break; digest.update(buffer, 0, n) }
-                }
-                val hex = digest.digest().joinToString("") { "%02x".format(it) }
-                if (!hex.equals(BuildConfig.PES_XEX_SHA256, ignoreCase = true)) {
-                    failure = getString(R.string.folder_wrong_game)
-                } else {
-                    for (file in files) {
-                        if (!copying) break
-                        val name = file.name ?: continue   // keep the disc's own spelling
-                        val out = File(target, name)
-                        if (out.isFile && out.length() == file.length()) { done += file.length(); continue }
-                        val part = File(target, "$name.part")
-                        contentResolver.openInputStream(file.uri)!!.use { input ->
-                            activeCopyStream = input
-                            part.outputStream().use { output ->
-                                val buffer = ByteArray(4 shl 20)
-                                var shown = 0L
-                                while (copying) {
-                                    val n = input.read(buffer)
-                                    if (n <= 0) break
-                                    output.write(buffer, 0, n)
-                                    done += n
-                                    if (done - shown > 16L * 1024 * 1024) {
-                                        shown = done
-                                        val percent = if (total > 0) ((done * 100) / total).toInt() else 0
-                                        val d = done
-                                        handler.post {
-                                            progress.progress = if (total > 0) ((d * 1000) / total).toInt() else 0
-                                            progressText.text = getString(R.string.copying_file, name, percent)
-                                        }
+                for (file in files) {
+                    if (!copying) break
+                    val relative = file.path
+                    val size = file.doc.length()
+                    if (!safeRelative(relative)) { done += size; continue }
+                    // A default.xex other than the one this app was built from is not installed.
+                    if (relative.equals("default.xex", ignoreCase = true) &&
+                        !sha256Hex(file.doc).equals(BuildConfig.PES_XEX_SHA256, ignoreCase = true)
+                    ) { done += size; continue }
+
+                    val out = File(target, relative)
+                    out.parentFile?.mkdirs()
+                    if (out.isFile && out.length() == size) { done += size; continue }
+                    val part = File(out.parentFile, out.name + ".part")
+                    contentResolver.openInputStream(file.doc.uri)!!.use { input ->
+                        activeCopyStream = input
+                        part.outputStream().use { output ->
+                            val buffer = ByteArray(4 shl 20)
+                            var shown = 0L
+                            while (copying) {
+                                val n = input.read(buffer)
+                                if (n <= 0) break
+                                output.write(buffer, 0, n)
+                                done += n
+                                if (done - shown > 16L * 1024 * 1024) {
+                                    shown = done
+                                    val percent = if (total > 0) ((done * 100) / total).toInt() else 0
+                                    val d = done
+                                    handler.post {
+                                        progress.progress = if (total > 0) ((d * 1000) / total).toInt() else 0
+                                        progressText.text = getString(R.string.copying_file, relative, percent)
                                     }
                                 }
                             }
                         }
-                        if (!copying || part.length() != file.length()) { part.delete(); break }
-                        if (!part.renameTo(out)) { part.delete(); failure = "could not write $name"; break }
                     }
-                    if (failure == null && !copying) failure = getString(R.string.install_cancelled)
+                    if (!copying || part.length() != size) { part.delete(); break }
+                    if (!part.renameTo(out)) { part.delete(); failure = "could not write $relative"; break }
                 }
+                if (failure == null && !copying) failure = getString(R.string.install_cancelled)
             } catch (error: Throwable) {
                 failure = if (!copying) getString(R.string.install_cancelled) else (error.message ?: "copy failed")
             } finally {
@@ -402,114 +376,80 @@ class InstallActivity : AppCompatActivity() {
             handler.post {
                 copying = false
                 setBusy(false)
-                if (failure == null && safelyInstalled(target)) installedDone(target)
-                else {
-                    progressText.text = failure ?: getString(R.string.install_failed, "the copied game was not recognised")
-                    message(progressText.text.toString())
+                if (failure == null) {
+                    completed(target)
+                } else {
+                    progressText.text = failure
+                    message(failure!!)
                 }
             }
         }
     }
 
-    private fun documentName(uri: Uri): String {
-        var name: String? = null
-        try {
-            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (column >= 0 && cursor.moveToFirst()) name = cursor.getString(column)
-            }
-        } catch (_: Throwable) {
-        }
-        val cleaned = (name ?: uri.lastPathSegment ?: "source.iso")
-            .substringAfterLast('/')
-            .map { if (it.isLetterOrDigit() || it == '.' || it == '-' || it == '_') it else '_' }
-            .joinToString("")
-        return cleaned.ifEmpty { "source.iso" }
-    }
-
-    private fun documentSize(uri: Uri): Long {
-        try {
-            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val column = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (column >= 0 && cursor.moveToFirst() && !cursor.isNull(column)) {
-                    return cursor.getLong(column)
-                }
-            }
-        } catch (_: Throwable) {
-        }
-        return 0
-    }
-
-    // ---- installing ---------------------------------------------------------------
+    // ---- installing from the discs -----------------------------------------------------
 
     private fun start() {
         if (!NativeBridge.isLoaded() || running) return
+        val jobs = listOfNotNull(
+            discs[0]?.let { 1 to it },
+            discs[1]?.let { 2 to it },
+        )
+        if (jobs.isEmpty()) return
         val target = gameDirectory()
         target.mkdirs()
 
         val free = StatFs(target.absolutePath).availableBytes
-        if (free < 7L * 1024 * 1024 * 1024) {
+        if (free < 8L * 1024 * 1024 * 1024 * jobs.size) {
             AlertDialog.Builder(this)
-                .setTitle(R.string.install_game)
-                .setMessage(
-                    getString(
-                        R.string.no_space,
-                        android.text.format.Formatter.formatFileSize(this, free),
-                    )
-                )
+                .setTitle(R.string.wd_install_title)
+                .setMessage(getString(R.string.wd_no_space, android.text.format.Formatter.formatFileSize(this, free)))
                 .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.begin_install) { _, _ -> reallyStart(target) }
+                .setPositiveButton(R.string.wd_continue) { _, _ -> reallyStart(jobs, target) }
                 .show()
             return
         }
-        reallyStart(target)
+        reallyStart(jobs, target)
     }
 
-    private fun reallyStart(target: File) {
+    private fun reallyStart(jobs: List<Pair<Int, String>>, target: File) {
         running = true
         setBusy(true)
         handler.post(tick)
 
-        // The runtime's installer blocks: it is copying gigabytes. It runs
-        // on a thread of its own and the screen polls it.
+        // The runtime's installer blocks: it is copying gigabytes. It runs on a thread of its own, the
+        // discs one after the other into the same folder, and the screen polls it.
         thread(name = "install") {
-            val error = try {
-                NativeBridge.nativeInstall(source, target.absolutePath)
-            } catch (failure: Throwable) {
-                failure.message ?: "unexpected failure"
+            var error: String? = null
+            for ((number, path) in jobs) {
+                label = getString(R.string.wd_progress_disc, number) + " "
+                val result = try {
+                    NativeBridge.nativeInstall(path, target.absolutePath)
+                } catch (failure: Throwable) {
+                    failure.message ?: "unexpected failure"
+                }
+                if (result != null) {
+                    error = if (result == "cancelled" || jobs.size == 1) result else "Disc $number: $result"
+                    break
+                }
             }
             handler.post { finished(error, target) }
         }
     }
 
-    private fun setBusy(busy: Boolean) {
-        begin.isEnabled = !busy && source.isNotEmpty() && NativeBridge.isLoaded()
-        choose.isEnabled = !busy
-        pick.isEnabled = !busy
-        pickFolder.isEnabled = !busy
-        // Out of the way while it works, so the progress and cancel fit without scrolling.
-        val choosing = if (busy) View.GONE else View.VISIBLE
-        for (button in listOf(pick, pickFolder, choose, begin)) button.visibility = choosing
-        progress.visibility = if (busy) View.VISIBLE else View.GONE
-        cancel.visibility = if (busy) View.VISIBLE else View.GONE
-        cancel.isEnabled = busy
-    }
-
     private fun finished(error: String?, target: File) {
         running = false
+        label = ""
         handler.removeCallbacks(tick)
         setBusy(false)
 
         if (error == null) {
-            installedDone(target)
-        } else {
-            progressText.text = getString(R.string.install_failed, error)
-            AlertDialog.Builder(this)
-                .setTitle(R.string.install_game)
-                .setMessage(getString(R.string.install_failed, error))
-                .setPositiveButton(R.string.close, null)
-                .show()
+            completed(target)
+            return
         }
+        val text = if (error == "cancelled") getString(R.string.install_cancelled)
+        else getString(R.string.install_failed, error)
+        progressText.text = text
+        message(text)
     }
 
     private fun safelyInstalled(target: File): Boolean = try {
@@ -518,17 +458,25 @@ class InstallActivity : AppCompatActivity() {
         false
     }
 
+    /** Everything chosen is copied. The game can start only once the matching default.xex is among it. */
+    private fun completed(target: File) {
+        if (!safelyInstalled(target)) {
+            progressText.text = getString(R.string.wd_need_xex)
+            message(getString(R.string.wd_need_xex))
+            return
+        }
+        installedDone(target)
+    }
+
     private fun installedDone(target: File) {
         prefs.gameDirectory = target.absolutePath
         progressText.text = getString(R.string.install_done)
-        // The imported copy has done its job and is the size of a disc.
-        File(getExternalFilesDir(null) ?: filesDir, "import").deleteRecursively()
         if (intent.getBooleanExtra(EXTRA_AUTO_START, false)) {
             GameActivity.start(this)
             finish()
         } else {
             AlertDialog.Builder(this)
-                .setTitle(R.string.install_game)
+                .setTitle(R.string.wd_install_title)
                 .setMessage(R.string.install_done)
                 .setPositiveButton(R.string.play) { _, _ ->
                     GameActivity.start(this)
@@ -544,9 +492,8 @@ class InstallActivity : AppCompatActivity() {
         handler.removeCallbacksAndMessages(null)
         copying = false
         try { activeCopyStream?.close() } catch (_: Throwable) {}
-        // An install that outlives its screen would write into a folder
-        // nobody is watching; it is stopped, and what was copied is kept
-        // for next time.
+        // An install that outlives its screen would write into a folder nobody is watching; it is
+        // stopped, and what was copied is kept for next time.
         if (running && NativeBridge.isLoaded()) NativeBridge.nativeCancelInstall()
     }
 }

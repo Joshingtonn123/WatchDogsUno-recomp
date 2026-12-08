@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text of the install screen (InstallActivity). Kept apart from strings.xml. -->
+<resources>
+    <string name="wd_install_title">Install Watch Dogs</string>
+    <string name="wd_install_hint">Choose where your own copy of the game is. Use the folder button if you already extracted the discs into one folder. Otherwise pick the Disc 1 and Disc 2 images (or their extracted folders). You can install Disc 1 now and add Disc 2 later: what is already copied is kept.</string>
+    <string name="wd_btn_folder">Extracted folder</string>
+    <string name="wd_btn_folder_sub">One folder holding the game’s files (both discs merged). No permission needed.</string>
+    <string name="wd_btn_disc1">Disc 1</string>
+    <string name="wd_btn_disc2">Disc 2</string>
+    <string name="wd_disc_none">Tap to choose the ISO (or its extracted folder)</string>
+    <string name="wd_disc_chosen">%1$s</string>
+    <string name="wd_btn_install">Install</string>
+    <string name="wd_progress_disc">Disc %1$d:</string>
+    <string name="wd_reading_folder">Reading the folder…</string>
+    <string name="wd_folder_empty">That folder has no files in it.</string>
+    <string name="wd_folder_import_explained">Copy %1$s of game files into the app? %2$s is free.</string>
+    <string name="wd_import">Copy</string>
+    <string name="wd_no_space">Only %1$s is free. A disc is up to about 8 GB, so two discs can need about 16 GB. You can carry on, but the install stops if the phone runs out of space.</string>
+    <string name="wd_continue">Carry on</string>
+    <string name="wd_need_xex">The files were copied, but the game’s executable (default.xex) that this app was built from is not among them. If it is on the other disc, add that disc and press Install again. What is already copied is kept.</string>
+    <string name="wd_warn_ram">This phone reports about %1$s of memory. 6 GB or more is recommended, so the game may not run well.</string>
+    <string name="wd_warn_vulkan">This phone does not report Vulkan 1.1, which the app needs.</string>
+</resources>

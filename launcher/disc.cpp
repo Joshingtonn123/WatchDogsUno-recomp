@@ -13,6 +13,8 @@ namespace
 {
     constexpr uint64_t kSector = 2048;
     constexpr char kMagic[] = "MICROSOFT*XBOX*MEDIA";
+    constexpr int kMaxDepth = 12;
+    constexpr size_t kMaxFiles = 200000;
 
     // XDVDFS. The volume descriptor is in sector 32 of the game partition,
     // which starts at one of a few offsets depending on how the disc was dumped
@@ -58,7 +60,7 @@ namespace
                 error = "the disc image is cut short";
                 return false;
             }
-            Walk(root);
+            Walk(root, "", 0);
             if (files_.empty()) { error = "the disc image has no files"; return false; }
             return true;
         }
@@ -87,11 +89,12 @@ namespace
 
         // A directory is a binary tree of entries at 4-byte offsets:
         // { left u16, right u16, sector u32, size u32, attributes u8, name length u8, name }.
-        // Only the root's files are kept: everything the title reads is there.
-        void Walk(const std::vector<uint8_t>& dir)
+        // Every file is kept, with its path from the root ("data/file.bin"); a subdirectory is
+        // read and walked in turn, to a depth and a file count that stop a damaged image.
+        void Walk(const std::vector<uint8_t>& dir, const std::string& prefix, int depth)
         {
             std::vector<uint32_t> pending{ 0 }, seen;
-            while (!pending.empty())
+            while (!pending.empty() && files_.size() < kMaxFiles)
             {
                 const uint32_t at = pending.back() * 4;
                 pending.pop_back();
@@ -103,18 +106,26 @@ namespace
                 if (left) pending.push_back(left);
                 if (right) pending.push_back(right);
                 const uint8_t attributes = e[12], length = e[13];
-                if (attributes & 0x10 || at + 14 + length > dir.size()) continue;   // a directory
+                if (at + 14 + length > dir.size()) continue;
 
                 std::string name(reinterpret_cast<const char*>(e + 14), length);
                 if (name.empty() || name == "." || name == ".." ||
                     name.find('/') != std::string::npos || name.find('\\') != std::string::npos)
                     continue;
 
-                const uint64_t fileOffset = base_ + uint64_t(Le32(e + 4)) * kSector;
-                const uint32_t fileSize = Le32(e + 8);
-                if (fileOffset > imageSize_ || fileSize > imageSize_ - fileOffset) continue;
+                const uint32_t sector = Le32(e + 4), size = Le32(e + 8);
+                const uint64_t offset = base_ + uint64_t(sector) * kSector;
+                if (offset > imageSize_ || size > imageSize_ - offset) continue;
 
-                files_.push_back({ name, fileSize, fileOffset });
+                if (attributes & 0x10)    // a directory
+                {
+                    if (depth >= kMaxDepth || size == 0 || size > 32 * 1024 * 1024) continue;
+                    std::vector<uint8_t> sub(size);
+                    if (!ReadAt(offset, sub.data(), sub.size())) continue;
+                    Walk(sub, prefix + name + "/", depth + 1);
+                    continue;
+                }
+                files_.push_back({ prefix + name, size, offset });
             }
         }
 
@@ -124,7 +135,7 @@ namespace
         std::vector<File> files_;
     };
 
-    // A disc already extracted: the files at the top of the folder.
+    // A disc already extracted: every file in the folder, with its path below it.
     class Folder final : public install::Source
     {
     public:
@@ -132,10 +143,16 @@ namespace
         {
             root_ = path;
             std::error_code ec;
-            for (const auto& entry : fs::directory_iterator(path, ec))
-                if (entry.is_regular_file(ec))
-                    files_.push_back({ Utf8(entry.path().filename()), entry.file_size(ec), 0 });
-            if (ec || files_.empty()) { error = "cannot read the folder " + Utf8(path); return false; }
+            fs::recursive_directory_iterator it(path, fs::directory_options::skip_permission_denied, ec), end;
+            for (; !ec && it != end && files_.size() < kMaxFiles; it.increment(ec))
+            {
+                std::error_code entryError;
+                if (!it->is_regular_file(entryError)) continue;
+                const fs::path relative = fs::relative(it->path(), path, entryError);
+                if (entryError || relative.empty()) continue;
+                files_.push_back({ Utf8(relative), it->file_size(entryError), 0 });
+            }
+            if (files_.empty()) { error = "cannot read the folder " + Utf8(path); return false; }
             return true;
         }
 
