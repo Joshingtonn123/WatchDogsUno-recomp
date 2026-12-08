@@ -27,8 +27,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
+    <!-- Vulkan 1.1 (0x401000): phones without it are not offered the app. -->
     <uses-feature android:name="android.hardware.vulkan.version"
-        android:version="0x400000" android:required="true" />
+        android:version="0x401000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
 

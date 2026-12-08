@@ -4,6 +4,7 @@
 #include "spawn.h"
 #include "../log.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -155,13 +156,6 @@ namespace
     }
 
 #ifdef PES17_ANDROID
-    constexpr uint32_t kTitleId = 0x4A3007D1;   // PES 2017, from the XEX execution info
-
-    struct Title { const char* xex; const char* sha256; const char* disc; };
-    constexpr Title kTitles[] = {
-        { "default.xex", PES17_XEX_SHA256_SP, PES17_DISC_SHA256_SP },
-    };
-
     std::string Sha256(const std::vector<uint8_t>& bytes)
     {
         install::crypto::Sha256 hash;
@@ -169,31 +163,33 @@ namespace
         return hash.FinalHex();
     }
 
-    std::string WrongDisc(const std::string& name, const std::vector<uint8_t>& file)
+    std::string Lower(std::string text)
     {
-        install::xex::Info info;
-        if (!install::xex::ReadInfo(file, info))
-            return name + " is not an Xbox 360 executable.";
-        char text[256];
-        if (info.titleId != kTitleId)
-            std::snprintf(text, sizeof(text), "This is not PES 2017 (title %08X).", info.titleId);
-        else
-            std::snprintf(text, sizeof(text),
-                          "This is PES 2017, but not the version this build was recompiled from "
-                          "(Europe, executable version %u). Install from the European disc image "
-                          "or its extracted folder.", info.version);
+        for (char& c : text) c = char(std::tolower(uint8_t(c)));
         return text;
     }
 
-    bool IsGameFile(const std::string& name)
+    // A path from a disc or folder is only ever written below the game folder:
+    // no empty parts, no "." or "..", no leading slash, no backslash.
+    bool SafeRelative(const std::string& path)
     {
-        std::string lower = name;
-        for (char& c : lower) c = char(std::tolower(uint8_t(c)));
-        auto endsWith = [&](const char* suffix) {
-            const size_t n = std::strlen(suffix);
-            return lower.size() >= n && lower.compare(lower.size() - n, n, suffix) == 0;
-        };
-        return endsWith(".cpk") || lower == "nxeart";   // PES 2017: the CPK archives
+        if (path.empty() || path[0] == '/' || path.find('\\') != std::string::npos) return false;
+        size_t start = 0;
+        while (start <= path.size())
+        {
+            size_t end = path.find('/', start);
+            if (end == std::string::npos) end = path.size();
+            const std::string part = path.substr(start, end - start);
+            if (part.empty() || part == "." || part == "..") return false;
+            start = end + 1;
+        }
+        return true;
+    }
+
+    // The Xbox 360 dashboard update some discs carry; nothing reads it.
+    bool IsSkipped(const std::string& lowerName)
+    {
+        return lowerName.rfind("$systemupdate/", 0) == 0;
     }
 
     struct Progress
@@ -204,44 +200,50 @@ namespace
         std::atomic<bool> cancel{ false };
     };
 
+    // Copies every file of a disc image or folder into the game folder, subfolders
+    // included. The executable is the exception: only the root default.xex whose
+    // SHA-256 is the one this build was recompiled from is accepted, so the other
+    // disc's executable can never replace it. Files already there are kept, so the
+    // second disc (or a second try) carries on from what exists.
     bool Install(const fs::path& from, Progress& progress, std::string& error)
     {
         auto source = install::Source::Open(from, error);
         if (!source) return false;
 
         std::vector<const install::Source::File*> files;
-        for (const Title& title : kTitles)
+        std::vector<std::string> targets;    // where each of them goes, below the game folder
+        for (const auto& file : source->Files())
         {
-            const auto* file = source->Find(title.xex);
-            if (!file)
+            if (!SafeRelative(file.name)) continue;
+            const std::string lower = Lower(file.name);
+            if (IsSkipped(lower)) continue;
+            if (lower == kXex)
             {
-                if (std::string(title.xex) == kXex)
+                if (file.size == 0 || file.size > (64u << 20)) continue;
+                std::vector<uint8_t> bytes;
+                if (!source->ReadAll(file, bytes))
                 {
-                    error = std::string("There is no ") + title.xex + " in " + Utf8(from) +
-                            ": it is not a PES 2017 disc or folder (no default.xex).";
+                    error = std::string("Could not read ") + file.name + " from " + Utf8(from);
                     return false;
                 }
+                if (Sha256(bytes) != kSha256)
+                {
+                    LOGW("install: %s in %s is not the executable this build was made from; not copied",
+                         file.name.c_str(), Utf8(from).c_str());
+                    continue;
+                }
+                files.push_back(&file);
+                targets.push_back(kXex);    // always lower case: the runtime looks for exactly this
                 continue;
             }
-            std::vector<uint8_t> bytes;
-            if (!source->ReadAll(*file, bytes))
-            {
-                error = std::string("Could not read ") + title.xex + " from " + Utf8(from);
-                return false;
-            }
-            // A TU6 build installs from the disc's executables (the update is
-            // applied afterwards by ApplyTu6); a TU0 build installs what it
-            // was recompiled from.
-#ifdef PES17_VERSION_TU0
-            if (Sha256(bytes) != title.sha256) { error = WrongDisc(title.xex, bytes); return false; }
-#else
-            if (Sha256(bytes) != title.disc) { error = WrongDisc(title.xex, bytes); return false; }
-#endif
+            files.push_back(&file);
+            targets.push_back(file.name);
         }
-        for (const auto& file : source->Files())
-            if (IsGameFile(file.name)) files.push_back(&file);
-        for (const Title& title : kTitles)
-            if (const auto* file = source->Find(title.xex)) files.push_back(file);
+        if (files.empty())
+        {
+            error = "There are no game files in " + Utf8(from) + ".";
+            return false;
+        }
 
         const fs::path folder = g_gameFolder;
         std::error_code ec;
@@ -249,15 +251,11 @@ namespace
         if (ec) { error = "Cannot create " + Utf8(fs::absolute(folder)) + ": " + ec.message(); return false; }
 
         uint64_t needed = 0;
-        std::vector<const install::Source::File*> copy;
-        const fs::path canonicalFolder = folder.lexically_normal();
-        for (const auto* file : files)
+        std::vector<size_t> copy;    // indexes into files / targets
+        for (size_t i = 0; i < files.size(); i++)
         {
-            if (file->name.empty() || file->name == "." || file->name == ".." ||
-                file->name.find('/') != std::string::npos || file->name.find('\\') != std::string::npos)
-                continue;
-            const fs::path to = (folder / install::FromUtf8(file->name)).lexically_normal();
-            if (to.parent_path() != canonicalFolder) continue;
+            const auto* file = files[i];
+            const fs::path to = folder / install::FromUtf8(targets[i]);
 
             if (fs::is_regular_file(to, ec) && fs::file_size(to, ec) == file->size)
             {
@@ -278,7 +276,7 @@ namespace
                 }
                 if (match) continue;
             }
-            copy.push_back(file);
+            copy.push_back(i);
             needed += file->size;
         }
         {
@@ -296,13 +294,16 @@ namespace
         }
 
         std::vector<uint8_t> buffer(8 << 20);
-        for (const auto* file : copy)
+        for (const size_t index : copy)
         {
+            const auto* file = files[index];
             {
                 std::lock_guard lock(progress.lock);
-                progress.file = file->name;
+                progress.file = targets[index];
             }
-            const fs::path to = folder / install::FromUtf8(file->name), partial = fs::path(to) += ".part";
+            const fs::path to = folder / install::FromUtf8(targets[index]), partial = fs::path(to) += ".part";
+            fs::create_directories(to.parent_path(), ec);
+            if (ec) { error = "Cannot create " + Utf8(fs::absolute(to.parent_path())) + ": " + ec.message(); return false; }
 
             struct PartCleaner
             {
