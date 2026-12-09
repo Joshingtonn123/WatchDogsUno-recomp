@@ -13,7 +13,7 @@ You need your own copy of the game. Nothing from it is in this repository.
 
 ## Quickstart
 
-1. **Check your phone:** arm64 Android 8.0 or newer with Vulkan, and about 9 GB of free storage (the game files
+1. **requiremnts:** arm64 Android 8.0 or newer with Vulkan, and about 9 GB of free storage (the game files
    are about 6.5 GB). A recent Snapdragon phone is the tested target.
 2. **Get the game files:** see [Which copy of the game you need](#which-copy-of-the-game-you-need) below, and
    copy them to the phone.
