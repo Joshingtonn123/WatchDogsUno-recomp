@@ -67,6 +67,24 @@ class MainActivity : AppCompatActivity() {
         if (uri != null) onFolderPicked(uri)
     }
 
+    /** The full native logs are exported through Android's document picker. */
+    private var pendingLogExport: String? = null
+    private val createLogDocument = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        val text = pendingLogExport
+        pendingLogExport = null
+        if (uri == null || text == null) return@registerForActivityResult
+        try {
+            val output = contentResolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Android could not open the selected file.")
+            output.bufferedWriter(Charsets.UTF_8).use { it.write(text) }
+            Toast.makeText(this, "Full log saved.", Toast.LENGTH_LONG).show()
+        } catch (error: Throwable) {
+            Toast.makeText(this, "Could not save log: ${error.message ?: error}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private val legacyPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { resumePendingFolder() }
@@ -779,13 +797,41 @@ class MainActivity : AppCompatActivity() {
         body.text = text
         val scroll = ScrollView(this)
         scroll.addView(body)
-        AlertDialog.Builder(this)
+
+        val export = Button(this).apply {
+            text = "Save full log"
+            setOnClickListener {
+                logDialog?.dismiss()
+                exportFullLog()
+            }
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(scroll, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.heightPixels * 0.58f).toInt(),
+            ))
+            addView(export, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
+        }
+        logDialog = AlertDialog.Builder(this)
             .setTitle(R.string.view_log)
-            .setView(scroll)
+            .setView(content)
             .setPositiveButton(R.string.close, null)
             .setNegativeButton(R.string.log_everything) { _, _ -> showWholeLog() }
             .setNeutralButton(R.string.share) { _, _ -> share(wholeLog()) }
-            .show()
+            .create()
+        logDialog?.show()
+    }
+
+    private var logDialog: AlertDialog? = null
+
+    /** Save the unabridged log files with Android's system file picker. */
+    private fun exportFullLog() {
+        pendingLogExport = wholeLog()
+        createLogDocument.launch("Watch_Dogs_Recomp_full_log.txt")
     }
 
     /** What Share sends: every log and crash file, not the summary. */
