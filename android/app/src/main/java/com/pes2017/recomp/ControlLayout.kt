@@ -209,6 +209,14 @@ class ControlLayout private constructor(
                     // Left thumb: movement.
                     place("stick", ControlKind.STICK, 0, "LS", 95f, -95f, 150f, 0.40f),
 
+                    // Four independent Xbox D-pad directions. Keep them between
+                    // the movement stick and the face buttons so they remain
+                    // reachable on a landscape phone without covering either.
+                    place("dpad_up", ControlKind.BUTTON, NativeBridge.UP, "↑", 250f, -145f, 44f, 0.52f),
+                    place("dpad_down", ControlKind.BUTTON, NativeBridge.DOWN, "↓", 250f, -55f, 44f, 0.52f),
+                    place("dpad_left", ControlKind.BUTTON, NativeBridge.LEFT, "←", 205f, -100f, 44f, 0.52f),
+                    place("dpad_right", ControlKind.BUTTON, NativeBridge.RIGHT, "→", 295f, -100f, 44f, 0.52f),
+
                     // Right thumb: the four actions as the pad's diamond.
                     place("a", ControlKind.BUTTON, NativeBridge.A, "A", -110f, -52f, 68f),
                     place("b", ControlKind.BUTTON, NativeBridge.B, "B", -52f, -110f, 68f),
