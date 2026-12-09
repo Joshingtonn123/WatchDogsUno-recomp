@@ -2,14 +2,17 @@
 <!-- Text of the install screen (InstallActivity). Kept apart from strings.xml. -->
 <resources>
     <string name="wd_install_title">Install Watch Dogs</string>
-    <string name="wd_install_hint">Choose where your own copy of the game is. Use the folder button if you already extracted the discs into one folder. Otherwise pick the Disc 1 and Disc 2 images (or their extracted folders). You can install Disc 1 now and add Disc 2 later: what is already copied is kept.</string>
-    <string name="wd_btn_folder">Extracted folder</string>
-    <string name="wd_btn_folder_sub">One folder holding the game’s files (both discs merged). No permission needed.</string>
-    <string name="wd_btn_disc1">Disc 1</string>
-    <string name="wd_btn_disc2">Disc 2</string>
-    <string name="wd_disc_none">Tap to choose the ISO (or its extracted folder)</string>
+    <string name="wd_install_hint">Select both Xbox 360 discs: Disc 1 is the Installation Disc and Disc 2 is the Game Disc. Choose each disc image or its extracted disc folder. If you already merged both discs into one extracted folder, choose the folder option instead.</string>
+    <string name="wd_btn_disc1">DISC 1 · INSTALLATION</string>
+    <string name="wd_btn_disc1_sub">Choose the Disc 1 ISO or extracted disc folder.</string>
+    <string name="wd_btn_disc2">DISC 2 · GAME</string>
+    <string name="wd_btn_disc2_sub">Choose the Disc 2 ISO or extracted disc folder.</string>
+    <string name="wd_btn_folder">EXTRACTED GAME FOLDER</string>
+    <string name="wd_btn_folder_sub">One folder containing the merged files from both discs.</string>
+    <string name="wd_disc_none">Not selected · tap to browse</string>
     <string name="wd_disc_chosen">%1$s</string>
-    <string name="wd_btn_install">Install</string>
+    <string name="wd_btn_install">INSTALL BOTH DISCS</string>
+    <string name="wd_need_both_discs">Select both Disc 1 (Installation Disc) and Disc 2 (Game Disc) before installing.</string>
     <string name="wd_progress_disc">Disc %1$d:</string>
     <string name="wd_reading_folder">Reading the folder…</string>
     <string name="wd_folder_empty">That folder has no files in it.</string>

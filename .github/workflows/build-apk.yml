@@ -1,7 +1,7 @@
 name: Build APK
 
 # Runs build.sh (recompile PPC -> C++ -> libpes17.so) and packages the APK.
-# Runs on every commit to Watch-Dogs. It skips the build only when this exact
+# Runs on every commit to Watch-Dogs or For-ChatGPT-ONLY. It skips the build only when this exact
 # commit has already produced an APK (re-run with "force" to rebuild anyway).
 #
 # One-time setup (Settings > Secrets and variables > Actions > New repository secret):
@@ -19,7 +19,7 @@ name: Build APK
 
 on:
   push:
-    branches: [Watch-Dogs]
+    branches: [Watch-Dogs, For-ChatGPT-ONLY]
   workflow_dispatch:
     inputs:
       force:
@@ -119,36 +119,82 @@ jobs:
           echo "XEX_HASH=$HASH" >> "$GITHUB_ENV"
           ls -la "$GAME"
 
-      - name: Describe default.xex (title, version, disc)
+      - name: Verify Watch Dogs Disc 2 executable
         if: steps.decide.outputs.build == 'true'
         run: |
           python3 - "$RUNNER_TEMP/GAME/default.xex" <<'PY'
-          import struct, sys, hashlib
+          import hashlib, struct, sys
+
           path = sys.argv[1]
-          data = open(path, 'rb').read()
-          print(f"file size      : {len(data):,} bytes")
-          print(f"sha256         : {hashlib.sha256(data).hexdigest()}")
-          if len(data) < 0x18 or data[:4] != b'XEX2':
-              print("not an XEX2 file; nothing more to say"); sys.exit(0)
-          flags, pe_off = struct.unpack('>II', data[4:12])
-          count = struct.unpack('>I', data[0x14:0x18])[0]
-          print(f"module flags   : 0x{flags:08X}")
-          print(f"image offset   : 0x{pe_off:X}  (so the packed image is about {max(len(data)-pe_off,0):,} bytes)")
-          found = False
-          for i in range(min(count, 200)):
-              key, val = struct.unpack('>II', data[0x18 + i*8: 0x20 + i*8])
-              if key == 0x00040006 and val + 20 <= len(data):
-                  media, ver, base, title, plat, etype, disc, discs = struct.unpack('>IIIIBBBB', data[val:val+20])
-                  print(f"title id       : {title:08X}")
-                  print(f"media id       : {media:08X}")
-                  print(f"version        : {ver >> 28}.{(ver >> 24) & 15}.{(ver >> 8) & 0xFFFF}.{ver & 0xFF}  (raw {ver:08X}, base {base:08X})")
-                  print(f"disc           : {disc} of {discs}")
-                  print(f"platform/type  : {plat} / {etype}")
-                  found = True
-          if not found:
-              print("no execution-info header found")
-          if len(data) < 4 * 1024 * 1024:
-              print("NOTE: this executable is small. If the game is much bigger, this may be a launcher/installer stub rather than the main game executable.")
+          data = open(path, "rb").read()
+
+          def fail(message):
+              print(f"::error::{message}")
+              raise SystemExit(1)
+
+          print(f"file size       : {len(data):,} bytes")
+          print(f"sha256          : {hashlib.sha256(data).hexdigest()}")
+          if len(data) < 0x18 or data[:4] != b"XEX2":
+              fail("Expected a complete Xbox 360 XEX2 executable (magic XEX2).")
+
+          module_flags, pe_offset, _reserved, security_offset, header_count = struct.unpack_from(">IIIII", data, 4)
+          print(f"module flags    : 0x{module_flags:08X}")
+          print(f"packed PE offset: 0x{pe_offset:08X}")
+          print(f"packed bytes    : {max(len(data) - pe_offset, 0):,}")
+
+          if header_count > 512 or 0x18 + header_count * 8 > len(data):
+              fail(f"Invalid optional-header table ({header_count} entries).")
+          if security_offset + 8 > len(data):
+              fail(f"Invalid security-info offset 0x{security_offset:X}.")
+
+          security_header_size, image_size = struct.unpack_from(">II", data, security_offset)
+          print(f"security header : 0x{security_header_size:X}")
+          print(f"expanded image  : {image_size:,} bytes")
+
+          execution = None
+          entry_point = None
+          original_pe_name = None
+          for index in range(header_count):
+              key, value = struct.unpack_from(">II", data, 0x18 + index * 8)
+              if key == 0x00010100:
+                  entry_point = value
+              elif key == 0x00040006:
+                  if value + 20 > len(data):
+                      fail("Execution-info header points outside the XEX.")
+                  execution = struct.unpack_from(">IIIIBBBB", data, value)
+              elif key == 0x000183FF:
+                  if value + 4 <= len(data):
+                      name_size = struct.unpack_from(">I", data, value)[0]
+                      if 4 <= name_size <= 4096 and value + name_size <= len(data):
+                          original_pe_name = data[value + 4:value + name_size].split(b"\0", 1)[0].decode("latin-1", "replace")
+
+          if entry_point is None:
+              print("entry point     : not present in optional headers")
+          else:
+              print(f"entry point     : 0x{entry_point:08X}")
+          if original_pe_name:
+              print(f"original PE name: {original_pe_name}")
+
+          if execution is None:
+              fail("No XEX execution-info header; cannot identify this executable.")
+          media_id, version, base_version, title_id, platform, execution_type, disc, discs = execution
+          print(f"title id        : 0x{title_id:08X}")
+          print(f"media id        : 0x{media_id:08X}")
+          print(f"version          : {version >> 28}.{(version >> 24) & 15}.{(version >> 8) & 0xFFFF}.{version & 0xFF} (raw 0x{version:08X}, base 0x{base_version:08X})")
+          print(f"disc             : {disc} of {discs}")
+          print(f"platform/type    : {platform} / {execution_type}")
+
+          # Watch Dogs on Xbox 360 uses title ID 555308B7. Disc 2 is the Game Disc;
+          # Disc 1 is the separate installation disc and is not the executable to recompile.
+          if title_id != 0x555308B7:
+              fail(f"Wrong title ID 0x{title_id:08X}; expected Watch Dogs 0x555308B7.")
+          if disc != 2 or discs != 2:
+              fail(f"Expected Disc 2 of 2 (Game Disc), got Disc {disc} of {discs}.")
+
+          # A small compressed XEX is not automatically a stub. The expanded image
+          # size and execution metadata are more useful than the packed file size alone.
+          if image_size < 4 * 1024 * 1024:
+              print("::warning::Expanded XEX image is under 4 MiB; double-check that this is the full game executable.")
           PY
 
       - name: libadrenotools (custom GPU driver loading)

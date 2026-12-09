@@ -31,9 +31,10 @@ import kotlin.concurrent.thread
  *   Extracted folder  one folder with the game's files (both discs merged). Read through the system
  *                     folder picker, so it needs no permission; its files are copied straight into the
  *                     game folder.
- *   Disc 1 / Disc 2   an ISO (or an extracted disc folder), chosen on the file browser so nothing is
- *                     copied twice. The discs are installed one after the other into the same
- *                     game folder; one is enough to start, the other can be added later.
+ *   Disc 1           the Installation Disc, chosen first.
+ *   Disc 2           the Game Disc, chosen second.
+ *                     Both are required for a disc install; their files are copied in order into
+ *                     the same game folder. An already-merged extracted folder is the third option.
  */
 class InstallActivity : AppCompatActivity() {
 
@@ -211,7 +212,7 @@ class InstallActivity : AppCompatActivity() {
     }
 
     private fun refreshBegin() {
-        begin.isEnabled = !running && !copying && (discs[0] != null || discs[1] != null) && NativeBridge.isLoaded()
+        begin.isEnabled = !running && !copying && discs[0] != null && discs[1] != null && NativeBridge.isLoaded()
     }
 
     private fun setBusy(busy: Boolean) {
@@ -390,11 +391,11 @@ class InstallActivity : AppCompatActivity() {
 
     private fun start() {
         if (!NativeBridge.isLoaded() || running) return
-        val jobs = listOfNotNull(
-            discs[0]?.let { 1 to it },
-            discs[1]?.let { 2 to it },
-        )
-        if (jobs.isEmpty()) return
+        if (discs[0] == null || discs[1] == null) {
+            message(getString(R.string.wd_need_both_discs))
+            return
+        }
+        val jobs = listOf(1 to discs[0]!!, 2 to discs[1]!!)
         val target = gameDirectory()
         target.mkdirs()
 

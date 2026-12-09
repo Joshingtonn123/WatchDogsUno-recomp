@@ -271,8 +271,6 @@
     <string name="prefer_60">Lock display to 60 Hz</string>
     <string name="prefer_60_hint">The console\u2019s frame is a 60 Hz frame. Locking avoids uneven pacing and saves battery on 90/120 Hz screens.</string>
     <string name="scene_scale">Match render quality: %1$d%%</string>
-    <string name="ball_scale">Ball size: %1$d%%</string>
-    <string name="ball_scale_hint">Draws the match ball this much larger so it is easier to follow on a small screen (PES17_BALL_SCALE). 100% is the original size.</string>
     <string name="scene_scale_hint">How large the 3D scene is drawn before it is stretched to the frame (PES17_SCENE_SCALE). 75% is the default: about 44% fewer pixels for a picture most players cannot tell apart. Go to 100% on a strong phone.</string>
     <string name="heat_scale">Lower quality when hot</string>
     <string name="heat_scale_hint">Match render quality above becomes the most the picture is drawn at. As Android reports the phone heating up (moderate, severe, critical) the picture is lowered, down to 50%, before the GPU is throttled, and raised again as it cools (PES17_HEAT_SCALE). Steps are held a few seconds; one shows as the scene being redrawn for a moment.</string>
@@ -280,8 +278,6 @@
     <string name="load_scale_hint">Steps the picture down when the render passes take too long for the frame and back up when there is room (PES17_LOAD_SCALE). It only sees GPU pass time, which on the Snapdragon 865 was not what made a slow match slow, so it rarely acts there. Experimental.</string>
     <string name="perf_hint">System performance hint</string>
     <string name="perf_hint_hint">Tells Android how long each frame took so it can raise or lower the CPU and GPU clock (PES17_HINT). Does nothing on a phone that refuses it, such as the Snapdragon 865 on Android 13; turn it off if a phone runs hotter with it.</string>
-    <string name="crowd">Stadium crowd</string>
-    <string name="crowd_hint">Off leaves the stands empty and spares the renderer and the GPU the crowd\u2019s drawing, which keeps the phone a little cooler in a match. The game still animates it. Takes effect the next time the game starts.</string>
     <string name="fsr">Sharper upscaling (FSR)</string>
     <string name="black_guard">Black-frame guard (experimental)</string>
     <string name="black_guard_hint">For phones where the picture flashes black on every third frame: a lone black frame is replaced by the frame before it. Reads every frame back, so it costs speed. Takes effect at the next start of the game.</string>
