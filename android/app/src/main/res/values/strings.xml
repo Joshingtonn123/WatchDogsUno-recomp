@@ -170,21 +170,21 @@
     <string name="detail_default_text">Pick an entry: its details show here, and choosing it acts at once.</string>
 
     <string name="version_tag">%1$s \u00b7 build %2$d \u00b7 EUROPE</string>
-    <string name="install_and_play">INSTALL &amp; KICK OFF</string>
+    <string name="install_and_play">INSTALL &amp; PLAY</string>
 
     <!-- main menu entries -->
-    <string name="play">KICK OFF</string>
+    <string name="play">PLAY</string>
     <string name="entry_select_folder">SELECT GAME FOLDER</string>
     <string name="entry_install">INSTALL FROM DISC IMAGE</string>
     <string name="entry_settings">SETTINGS</string>
-    <string name="direct_launch">Kick off straight away when the app opens</string>
+    <string name="direct_launch">Start the game automatically when the app opens</string>
     <string name="select_folder_hint">The app first looks for the game on this phone by itself. If it cannot find it, point it at the folder that holds your PES 2017 files (default.xex and the .cpk archives). If Android has not yet let the app read that part of the storage, it asks first.</string>
     <string name="settings_hint">Picture, performance, controls and game files for this port.</string>
     <string name="install_game">Install the game files</string>
     <string name="install_hint">Point this at a disc image (.iso) of your own PES 2017 copy, or at the folder its files were extracted to (default.xex and the .cpk archives). Only the files the game needs are copied into the app\'s own storage; about 7 GB of free space is wanted.</string>
     <string name="status_not_installed">No game folder chosen yet.\n\nThis app contains no game data. Choose the folder with your own copy of PES 2017, or install from a disc image.</string>
-    <string name="status_ready">Match ready.\nGame folder: %1$s</string>
-    <string name="status_ready_auto">Match ready. The game files were found on this phone:\n%1$s</string>
+    <string name="status_ready">Game ready.\nGame folder: %1$s</string>
+    <string name="status_ready_auto">Game ready. The game files were found on this phone:\n%1$s</string>
     <string name="status_folder_missing">The chosen game folder is gone or unreadable:\n%1$s\n\nChoose it again.</string>
     <string name="status_needs_access">The game folder is set, but Android has not given the app access to read it:\n%1$s</string>
 
