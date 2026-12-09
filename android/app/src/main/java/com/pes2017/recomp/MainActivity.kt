@@ -801,7 +801,7 @@ class MainActivity : AppCompatActivity() {
         scroll.addView(body)
 
         val export = Button(this).apply {
-            text = "Save full log"
+            this.text = "Save full log"
             setOnClickListener {
                 logDialog?.dismiss()
                 exportFullLog()
