@@ -127,14 +127,14 @@ object LogSummary {
             val file = File(context.filesDir, name)
             if (!file.exists()) continue
             append("===== ").append(name).append(" =====\n")
-            append(file.readTextTail(60_000)).append("\n\n")
+            append(file.readTextTail(4 * 1024 * 1024)).append("\n\n")
         }
         for (name in listOf("last-crash-game.txt", "last-crash-launcher.txt"))
         {
             val file = File(context.filesDir, name)
             if (!file.exists()) continue
             append("===== ").append(name).append(" =====\n")
-            append(file.readTextTail(8_000)).append("\n\n")
+            append(file.readTextTail(1024 * 1024)).append("\n\n")
         }
         if (sessionTail.isNotBlank())
             append("===== this session =====\n").append(sessionTail)
