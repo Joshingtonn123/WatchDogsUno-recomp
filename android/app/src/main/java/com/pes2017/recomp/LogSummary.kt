@@ -127,7 +127,7 @@ object LogSummary {
             val file = File(context.filesDir, name)
             if (!file.exists()) continue
             append("===== ").append(name).append(" =====\n")
-            append(file.readTextTail(4 * 1024 * 1024)).append("\n\n")
+            append(file.readText()).append("\n\n")
         }
         for (name in listOf("last-crash-game.txt", "last-crash-launcher.txt"))
         {
