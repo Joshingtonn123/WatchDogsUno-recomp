@@ -227,6 +227,7 @@ jobs:
         if: steps.decide.outputs.build == 'true'
         env:
           PES17_BUILD_SHA: ${{ github.sha }}
+          PES17_VERSION_NAME: 0.0.2
           PES17_VERSION_CODE: ${{ github.run_number }}
           PES17_XEX_SHA256_SP: ${{ env.XEX_HASH }}
           PES17_XEX_SHA256_MP: ${{ env.XEX_HASH }}
