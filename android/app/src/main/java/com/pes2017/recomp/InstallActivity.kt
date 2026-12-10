@@ -322,6 +322,19 @@ class InstallActivity : AppCompatActivity() {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    private fun sha256Hex(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(1 shl 20)
+            while (true) {
+                val n = input.read(buffer)
+                if (n <= 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private fun copyTree(files: List<TreeFile>, target: File, total: Long) {
         copying = true
         setBusy(true)
@@ -341,7 +354,11 @@ class InstallActivity : AppCompatActivity() {
 
                     val out = File(target, relative)
                     out.parentFile?.mkdirs()
-                    if (out.isFile && out.length() == size) { done += size; continue }
+                    // Skip only byte-identical files. A same-size file with different
+                    // contents must be replaced by the selected source folder.
+                    if (out.isFile && out.length() == size &&
+                        sha256Hex(out).equals(sha256Hex(file.doc), ignoreCase = true)
+                    ) { done += size; continue }
                     val part = File(out.parentFile, out.name + ".part")
                     contentResolver.openInputStream(file.doc.uri)!!.use { input ->
                         activeCopyStream = input
