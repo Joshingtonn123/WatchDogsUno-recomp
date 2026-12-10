@@ -8,6 +8,10 @@ name: Build APK
 #   XEX_URL     direct download link to YOUR OWN default.xex (the secret name is not case-sensitive)
 # Optional:
 #   XEX_SHA256  sha256 of default.xex; the build stops if the downloaded file does not match it
+# Persistent APK signing (create once, then keep these repository secrets forever):
+#   ANDROID_KEYSTORE_BASE64    base64 contents of your private .jks keystore
+#   ANDROID_KEYSTORE_PASSWORD  keystore password (the key password is set to the same value)
+# The key alias is fixed to "watchdogs-release". Never commit the .jks file or its password.
 #
 # The link must be a DIRECT file link (the file starts downloading, not a web page).
 # Never commit the xex or the generated ppc/ code.
@@ -223,6 +227,31 @@ jobs:
         if: steps.decide.outputs.build == 'true'
         run: python3 tools/make_icons.py
 
+      - name: Restore persistent APK signing key
+        if: steps.decide.outputs.build == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; this build will use the temporary debug key."
+            exit 0
+          fi
+          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD is missing."
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/watchdogs-release.jks"
+          if [ ! -s "$RUNNER_TEMP/watchdogs-release.jks" ]; then
+            echo "::error::The decoded signing keystore is empty."
+            exit 1
+          fi
+          if ! keytool -list -keystore "$RUNNER_TEMP/watchdogs-release.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias watchdogs-release >/dev/null 2>&1; then
+            echo "::error::The signing keystore could not be opened with the supplied password and alias."
+            exit 1
+          fi
+          chmod 600 "$RUNNER_TEMP/watchdogs-release.jks"
+
       - name: Package the APK
         if: steps.decide.outputs.build == 'true'
         env:
@@ -231,6 +260,10 @@ jobs:
           PES17_VERSION_CODE: ${{ github.run_number }}
           PES17_XEX_SHA256_SP: ${{ env.XEX_HASH }}
           PES17_XEX_SHA256_MP: ${{ env.XEX_HASH }}
+          PES17_KEYSTORE: ${{ runner.temp }}/watchdogs-release.jks
+          PES17_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PES17_KEY_ALIAS: watchdogs-release
+          PES17_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           NDK="$ANDROID_NDK_HOME"
           BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
