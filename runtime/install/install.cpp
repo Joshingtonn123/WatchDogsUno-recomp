@@ -202,9 +202,10 @@ namespace
 
     // Copies every file of a disc image or folder into the game folder, subfolders
     // included. The executable is the exception: only the root default.xex whose
-    // SHA-256 is the one this build was recompiled from is accepted, so the other
-    // disc's executable can never replace it. Files already there are kept, so the
-    // second disc (or a second try) carries on from what exists.
+    // SHA-256 is the one this build was recompiled from is accepted. The Android
+    // screen installs Disc 1 first and Disc 2 second: byte-identical duplicates are
+    // skipped (their contents are already the same), while a conflicting file at
+    // the same path is replaced by the later source. Thus Disc 2 wins real conflicts.
     bool Install(const fs::path& from, Progress& progress, std::string& error)
     {
         auto source = install::Source::Open(from, error);
@@ -302,6 +303,10 @@ namespace
                 progress.file = targets[index];
             }
             const fs::path to = folder / install::FromUtf8(targets[index]), partial = fs::path(to) += ".part";
+            std::error_code existingError;
+            if (fs::is_regular_file(to, existingError))
+                LOGI("install: replacing existing %s with contents from %s",
+                     targets[index].c_str(), Utf8(from).c_str());
             fs::create_directories(to.parent_path(), ec);
             if (ec) { error = "Cannot create " + Utf8(fs::absolute(to.parent_path())) + ": " + ec.message(); return false; }
 
